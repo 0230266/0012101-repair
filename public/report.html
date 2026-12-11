@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>设备报修</title>
+<style>
+  :root{--ink:#12202e;--sub:#64748b;--line:#e2e8f0;--bg:#f4f6f9;--blue:#1d5fa8;--orange:#d97706;--red:#c0392b;--green:#15803d}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{max-width:100%;overflow-x:hidden}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding-bottom:96px}
+  header{background:var(--ink);color:#fff;padding:14px 16px 12px}
+  header h1{margin:0;font-size:18px;letter-spacing:.5px}
+  header p{margin:4px 0 0;font-size:12px;color:#9fb3c8}
+  .wrap{padding:12px;max-width:520px;margin:0 auto}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(16,30,48,.06)}
+  .label{font-size:13px;color:var(--sub);margin-bottom:8px;font-weight:600}
+  .dev{display:flex;align-items:center;gap:10px}
+  .dev .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  .dev strong{font-size:17px}
+  .dev small{display:block;color:var(--sub);font-size:12px;margin-top:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid var(--line);background:#fff;color:#334155;padding:9px 13px;border-radius:999px;font-size:14px}
+  .chip.on{border-color:var(--blue);background:#eaf2fb;color:var(--blue);font-weight:600}
+  textarea{width:100%;min-height:88px;border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit;resize:vertical;background:#fcfdff}
+  textarea:focus{outline:none;border-color:var(--blue)}
+  .seg{display:flex;gap:8px}
+  .seg button{flex:1;padding:11px 0;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;color:#475569}
+  .seg button.on{background:#fff7ed;border-color:var(--orange);color:#9a3412;font-weight:600}
+  .seg button.on.stop{background:#fdecea;border-color:var(--red);color:#922b21}
+  .row{display:flex;gap:8px}
+  .row input{flex:1;min-width:0}
+  input{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit;background:#fcfdff}
+  input:focus{outline:none;border-color:var(--blue)}
+  .shot{display:flex;gap:10px;align-items:center;margin-top:10px}
+  .shot label{border:1px dashed #b9c6d6;border-radius:10px;padding:10px 14px;color:var(--sub);font-size:14px;background:#fbfcfe}
+  .shot img{height:64px;border-radius:8px;border:1px solid var(--line)}
+  .shot .del{color:var(--red);font-size:13px;background:none;border:none}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-top:1px solid var(--line);padding:10px 12px 14px}
+  .bar button{width:100%;padding:15px;border:none;border-radius:12px;background:var(--blue);color:#fff;font-size:17px;font-weight:700;letter-spacing:1px}
+  .bar button:disabled{background:#94a3b8}
+  .hint{color:var(--sub);font-size:12px;margin-top:6px;text-align:center}
+  .done{text-align:center;padding:34px 16px}
+  .done .ok{width:64px;height:64px;border-radius:50%;background:#e7f6ec;color:var(--green);font-size:34px;line-height:64px;margin:0 auto 16px}
+  .done h2{margin:0 0 8px;font-size:20px}
+  .done .no{font:600 22px/1.2 ui-monospace,Consolas,monospace;color:var(--blue);letter-spacing:1px;margin:10px 0}
+  .done p{color:var(--sub);font-size:14px}
+  .done button{margin-top:18px;padding:12px 22px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;color:#334155}
+  .err{color:var(--red);font-size:14px;margin-top:10px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>设备报修</h1>
+  <p>扫设备上的码，填一句哪里不对，剩下的交给维修工</p>
+</header>
+
+<main id="form" class="wrap">
+  <section class="card">
+    <div class="label">哪台设备</div>
+    <div class="dev" id="devBox">
+      <span class="dot"></span>
+      <div><strong id="devName">正在识别…</strong><small id="devLine"></small></div>
+    </div>
+    <div id="devPick" style="display:none;margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">什么毛病（点一下，可再补充）</div>
+    <div class="chips" id="chips"></div>
+    <textarea id="fault" placeholder="比如：主轴异响，转速上到 3000 就抖" style="margin-top:10px"></textarea>
+  </section>
+
+  <section class="card">
+    <div class="label">有多急</div>
+    <div class="seg" id="level">
+      <button data-v="normal" class="on">一般</button>
+      <button data-v="urgent">较急</button>
+      <button data-v="stop" class="stop">已停机</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="label">谁报的（选填）</div>
+    <div class="row">
+      <input id="reporter" placeholder="姓名 / 工号">
+      <input id="phone" placeholder="电话" inputmode="tel">
+    </div>
+    <div class="shot">
+      <label for="photo">拍张照</label>
+      <input id="photo" type="file" accept="image/*" style="display:none">
+      <img id="preview" style="display:none">
+      <button class="del" id="delPhoto" style="display:none">删掉</button>
+    </div>
+    <div class="err" id="err"></div>
+  </section>
+</main>
+
+<main id="done" class="done" style="display:none">
+  <div class="ok">✓</div>
+  <h2>报上去了</h2>
+  <div class="no" id="doneNo">—</div>
+  <p id="doneBody"></p>
+  <button onclick="location.reload()">再报一台</button>
+</main>
+
+<div class="bar">
+  <button id="submit">提交报修</button>
+  <div class="hint">提交后维修工在电脑上就能看到</div>
+</div>
+
+<script>
+const Q = new URLSearchParams(location.search);
+const DEV = Q.get('d') || '';
+const FAULTS = ['异响', '漏油', '不启动', '温度高', '精度偏移', '报警停机', '其他'];
+let level = 'normal';
+let photoData = '';
+
+const $ = (id) => document.getElementById(id);
+
+/* ---------- 选故障标签 ---------- */
+$('chips').innerHTML = FAULTS.map((f) => `<button class="chip" data-f="${f}">${f}</button>`).join('');
+$('chips').addEventListener('click', (e) => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('.chip').forEach((x) => x.classList.remove('on'));
+  b.classList.add('on');
+  const cur = $('fault').value.trim();
+  const tag = b.dataset.f;
+  if (tag === '其他') { $('fault').focus(); return; }
+  if (!cur) $('fault').value = tag + '，';
+  else if (!cur.startsWith(tag)) $('fault').value = tag + '，' + cur;
+  $('fault').focus();
+  $('fault').setSelectionRange($('fault').value.length, $('fault').value.length);
+});
+
+/* ---------- 紧急程度 ---------- */
+$('level').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#level button').forEach((x) => x.classList.remove('on'));
+  b.classList.add('on');
+  level = b.dataset.v;
+});
+
+/* ---------- 设备识别 ---------- */
+async function loadDevices() {
+  const r = await fetch('/api/devices').then((x) => x.json());
+  const list = r.devices || [];
+  const hit = list.find((d) => d.code === DEV);
+  if (hit) {
+    $('devName').textContent = hit.name;
+    $('devLine').textContent = `${hit.code} · ${hit.line} · ${hit.place}`;
+    return;
+  }
+  $('devName').textContent = DEV ? '没认出来：' + DEV : '请选择设备';
+  $('devLine').textContent = DEV ? '可以手动选一台，或联系维修' : '';
+  $('devPick').style.display = 'block';
+  $('devPick').innerHTML = '<select id="devSel" style="width:100%;padding:11px;border:1px solid #e2e8f0;border-radius:10px;font:inherit">'
+    + '<option value="">— 选设备 —</option>'
+    + list.map((d) => `<option value="${d.code}">${d.code} ${d.name}</option>`).join('') + '</select>';
+  $('devSel').addEventListener('change', (e) => {
+    const d = list.find((x) => x.code === e.target.value);
+    if (d) { $('devName').textContent = d.name; $('devLine').textContent = `${d.code} · ${d.line} · ${d.place}`; }
+  });
+}
+loadDevices();
+
+/* ---------- 拍照压缩 ---------- */
+$('photo').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => {
+    const max = 1280;
+    const s = Math.min(1, max / Math.max(img.width, img.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    photoData = c.toDataURL('image/jpeg', 0.72);
+    $('preview').src = photoData;
+    $('preview').style.display = 'block';
+    $('delPhoto').style.display = 'inline';
+    URL.revokeObjectURL(url);
+  };
+  img.src = url;
+});
+$('delPhoto').addEventListener('click', () => {
+  photoData = ''; $('preview').style.display = 'none'; $('delPhoto').style.display = 'none'; $('photo').value = '';
+});
+
+/* ---------- 提交 ---------- */
+$('submit').addEventListener('click', async () => {
+  const fault = $('fault').value.trim();
+  const code = DEV || ($('devSel') && $('devSel').value) || '';
+  $('err').style.display = 'none';
+  if (!code) { showErr('先选一台设备'); return; }
+  if (!fault) { showErr('写一句哪里不对'); $('fault').focus(); return; }
+
+  const btn = $('submit');
+  btn.disabled = true; btn.textContent = '正在提交…';
+  try {
+    const r = await fetch('/api/tickets', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ deviceCode: code, fault, level, reporter: $('reporter').value, phone: $('phone').value, photo: photoData }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || '提交失败');
+    $('form').style.display = 'none';
+    $('done').style.display = 'block';
+    $('doneNo').textContent = j.ticket.no;
+    $('doneBody').textContent = `${$('devName').textContent} · ${new Date().toLocaleString('zh-CN', { hour12: false })}`;
+    document.querySelector('.bar').style.display = 'none';
+  } catch (e) {
+    showErr(e.message);
+    btn.disabled = false; btn.textContent = '提交报修';
+  }
+});
+
+function showErr(t) { $('err').textContent = t; $('err').style.display = 'block'; }
+</script>
+</body>
+</html>
