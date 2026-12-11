@@ -120,7 +120,7 @@ function lanIP() {
   const ifs = os.networkInterfaces();
   for (const list of Object.values(ifs)) {
     for (const i of list || []) {
-      if (i.family === 'IPv4' && !i.internal && !/^169\\.254\\./.test(i.address)) return i.address;
+      if (i.family === 'IPv4' && !i.internal && !/^169\.254\./.test(i.address)) return i.address;
     }
   }
   return '127.0.0.1';
@@ -128,7 +128,7 @@ function lanIP() {
 
 function savePhoto(dataUrl) {
   if (!dataUrl || typeof dataUrl !== 'string') return '';
-  const m = dataUrl.match(/^data:image\\/(png|jpeg|jpg|webp);base64,(.+)$/);
+  const m = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,(.+)$/);
   if (!m) return '';
   const buf = Buffer.from(m[2], 'base64');
   if (!buf.length || buf.length > 8 * 1024 * 1024) return '';
@@ -320,17 +320,17 @@ async function handleApi(req, res, url) {
     const t = createTicket(b);
     return sendJSON(res, 200, { ok: true, ticket: t, title: '报修成功' });
   }
-  const mAccept = p.match(/^\\/api\\/tickets\\/(\\d+)\\/accept$/);
+  const mAccept = p.match(/^\/api\/tickets\/(\d+)\/accept$/);
   if (mAccept && m === 'POST') {
     const b = await readBody(req);
     return sendJSON(res, 200, { ok: true, ticket: acceptTicket(mAccept[1], b.fixer) });
   }
-  const mFix = p.match(/^\\/api\\/tickets\\/(\\d+)\\/fix$/);
+  const mFix = p.match(/^\/api\/tickets\/(\d+)\/fix$/);
   if (mFix && m === 'POST') {
     const b = await readBody(req);
     return sendJSON(res, 200, { ok: true, ticket: fixTicket(mFix[1], b) });
   }
-  const mClose = p.match(/^\\/api\\/tickets\\/(\\d+)\\/close$/);
+  const mClose = p.match(/^\/api\/tickets\/(\d+)\/close$/);
   if (mClose && m === 'POST') {
     const b = await readBody(req);
     return sendJSON(res, 200, { ok: true, ticket: closeTicket(mClose[1]) });
@@ -368,7 +368,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(fs.readFileSync(full));
     }
 
-    let rel = url.pathname === '/' ? 'board.html' : url.pathname === '/r' ? 'report.html' : url.pathname.replace(/^\\/+/, '');
+    let rel = url.pathname === '/' ? 'board.html' : url.pathname === '/r' ? 'report.html' : url.pathname.replace(/^\/+/, '');
     const full = path.join(PUBLIC, rel);
     if (!full.startsWith(PUBLIC)) return notFound(res);
     if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) return notFound(res);
