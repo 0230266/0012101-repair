@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>车间报修看板</title>
+<style>
+  :root{--ink:#0f1b26;--sub:#6b7a8c;--line:#e3e8ef;--bg:#f5f7fa;--blue:#1d5fa8;--orange:#d97706;--red:#c0392b;--green:#15803d;--panel:#fff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .top{background:var(--ink);color:#fff;padding:16px 22px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+  .top h1{margin:0;font-size:19px;letter-spacing:.5px}
+  .top .sub{color:#93a7bd;font-size:12px;margin-top:3px}
+  .top .addr{font:12px/1.4 ui-monospace,Consolas,monospace;background:#1c2b3a;border:1px solid #2b3f52;padding:7px 11px;border-radius:8px;color:#bcd0e4}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;padding:16px 22px 0}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .kpi .n{font:700 26px/1.15 ui-monospace,Consolas,monospace;letter-spacing:.5px}
+  .kpi .t{color:var(--sub);font-size:12px;margin-top:4px}
+  .kpi.warn .n{color:var(--orange)} .kpi.bad .n{color:var(--red)}
+  .tabs{display:flex;gap:6px;padding:16px 22px 0}
+  .tabs button{border:1px solid var(--line);background:#fff;padding:9px 16px;border-radius:9px 9px 0 0;border-bottom:none;font:inherit;color:#475569}
+  .tabs button.on{background:var(--panel);color:var(--blue);font-weight:700;box-shadow:0 -2px 0 var(--blue) inset}
+  main{padding:0 22px 40px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:0 12px 12px 12px;padding:16px;min-height:280px}
+  .filters{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+  .filters button{border:1px solid var(--line);background:#fff;padding:7px 13px;border-radius:999px;font:inherit;color:#475569;font-size:13px}
+  .filters button.on{background:#eaf2fb;border-color:var(--blue);color:var(--blue);font-weight:600}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--sub);font-size:12px;font-weight:600;background:#fafcfe}
+  tr.row{cursor:pointer}
+  tr.row:hover td{background:#f7fbff}
+  .no{font:600 13px/1.4 ui-monospace,Consolas,monospace;color:var(--blue)}
+  .tag{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+  .tag.open{background:#fdecea;color:#922b21}
+  .tag.repairing{background:#fff4e5;color:#9a3412}
+  .tag.fixed{background:#e7f6ec;color:#166534}
+  .tag.closed{background:#eef2f7;color:#64748b}
+  .lvl{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:6px;vertical-align:1px}
+  .lvl.normal{background:#94a3b8} .lvl.urgent{background:var(--orange)} .lvl.stop{background:var(--red)}
+  .muted{color:var(--sub);font-size:12px}
+  .drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,96vw);background:#fff;box-shadow:-12px 0 32px rgba(10,20,35,.16);transform:translateX(105%);transition:transform .22s ease;display:flex;flex-direction:column;z-index:20}
+  .drawer.on{transform:none}
+  .drawer header{padding:16px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+  .drawer header h2{margin:0;font-size:17px}
+  .drawer header .x{border:none;background:none;font-size:20px;color:var(--sub);cursor:pointer}
+  .drawer .body{padding:16px 18px;overflow:auto;flex:1}
+  .drawer .foot{padding:12px 18px;border-top:1px solid var(--line);background:#fbfcfe}
+  .kv{display:grid;grid-template-columns:76px 1fr;gap:6px 10px;margin-bottom:14px;font-size:13px}
+  .kv b{color:var(--sub);font-weight:600}
+  .fault{background:#fbfcfe;border:1px solid var(--line);border-radius:10px;padding:11px;margin-bottom:14px;white-space:pre-wrap}
+  .photo{width:100%;border-radius:10px;border:1px solid var(--line);margin-bottom:14px}
+  label.f{display:block;font-size:12px;color:var(--sub);margin:12px 0 6px;font-weight:600}
+  input,textarea,select{width:100%;border:1px solid var(--line);border-radius:9px;padding:9px 11px;font:inherit;background:#fcfdff}
+  textarea{min-height:70px;resize:vertical}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btn{width:100%;border:none;border-radius:10px;padding:12px;font:inherit;font-weight:700;cursor:pointer}
+  .btn.primary{background:var(--blue);color:#fff}
+  .btn.ok{background:var(--green);color:#fff}
+  .btn.ghost{background:#fff;border:1px solid var(--line);color:#334155}
+  .partLine{display:grid;grid-template-columns:1fr 76px 34px;gap:8px;align-items:center;margin-bottom:8px}
+  .partLine button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px;cursor:pointer;color:var(--red)}
+  .qrGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+  .qrCard{border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center;background:#fff}
+  .qrCard .svgbox{margin:0 auto 8px}
+  .qrCard strong{display:block;font-size:14px}
+  .qrCard small{color:var(--sub);font:12px ui-monospace,Consolas,monospace}
+  .qrCard .hint{margin-top:6px;font-size:11px;color:#8a99ab}
+  .empty{color:var(--sub);text-align:center;padding:38px 0}
+  .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:#12202e;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;font-size:13px;z-index:30}
+  .toast.on{opacity:1;transform:translate(-50%,0)}
+  @media print{
+    .top,.kpis,.tabs,.drawer,.toast,.noPrint{display:none!important}
+    main{padding:0}
+    .panel{border:none;padding:0}
+    .qrGrid{grid-template-columns:repeat(3,1fr)}
+    .qrCard{page-break-inside:avoid;border-style:dashed}
+  }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div>
+    <h1>车间报修看板</h1>
+    <div class="sub">扫码报修 · 接单 · 换件 · 停机统计</div>
+  </div>
+  <div class="addr" id="addr">—</div>
+</div>
+
+<div class="kpis">
+  <div class="kpi"><div class="n" id="kToday">—</div><div class="t">今日报修</div></div>
+  <div class="kpi warn"><div class="n" id="kOpen">—</div><div class="t">待接单</div></div>
+  <div class="kpi"><div class="n" id="kRepairing">—</div><div class="t">维修中</div></div>
+  <div class="kpi"><div class="n" id="kDown">—</div><div class="t">本周平均停机（分钟）</div></div>
+</div>
+
+<div class="tabs">
+  <button data-tab="tickets" class="on">工单</button>
+  <button data-tab="qr">设备二维码</button>
+  <button data-tab="parts">备件</button>
+</div>
+
+<main>
+  <section class="panel" id="panel-tickets">
+    <div class="filters" id="filters">
+      <button data-f="" class="on">全部</button>
+      <button data-f="open">待接单</button>
+      <button data-f="repairing">维修中</button>
+      <button data-f="fixed">待确认</button>
+      <button data-f="closed">已闭环</button>
+    </div>
+    <table>
+      <thead><tr><th style="width:118px">工单</th><th>设备 / 故障</th><th style="width:96px">紧急</th><th style="width:110px">状态</th><th style="width:118px">时间</th></tr></thead>
+      <tbody id="tbody"><tr><td colspan="5" class="empty">加载中…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="panel" id="panel-qr" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:10px">
+      <div class="muted">打印出来贴在设备上，工人用手机相机扫一下就能报修。手机需连同一个 WiFi。</div>
+      <button class="btn ghost noPrint" style="width:auto;padding:8px 16px" onclick="window.print()">打印这批码</button>
+    </div>
+    <div class="qrGrid" id="qrGrid"></div>
+  </section>
+
+  <section class="panel" id="panel-parts" style="display:none">
+    <table>
+      <thead><tr><th>编号</th><th>名称 / 规格</th><th style="width:90px">库存</th><th style="width:90px">安全线</th><th style="width:100px">单价</th></tr></thead>
+      <tbody id="partsBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<aside class="drawer" id="drawer">
+  <header>
+    <div><h2 id="dTitle">工单</h2><div class="muted" id="dSub"></div></div>
+    <button class="x" id="dClose">×</button>
+  </header>
+  <div class="body" id="dBody"></div>
+  <div class="foot" id="dFoot"></div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script src="/assets/qrcode.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let TICKETS = [];
+let DEVICES = [];
+let PARTS = [];
+let filter = '';
+let current = null;
+
+function toast(t) {
+  const el = $('toast'); el.textContent = t; el.classList.add('on');
+  clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on'), 2200);
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function when(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso), n = new Date();
+  const same = d.toDateString() === n.toDateString();
+  const hm = d.toTimeString().slice(0, 5);
+  if (same) return '今天 ' + hm;
+  return `${d.getMonth() + 1}-${String(d.getDate()).padStart(2, '0')} ${hm}`;
+}
+const LV = { normal: '一般', urgent: '较急', stop: '已停机' };
+const ST = { open: '待接单', repairing: '维修中', fixed: '待确认', closed: '已闭环' };
+
+/* ---------- 数据 ---------- */
+async function loadAll() {
+  const [d, t, s, p] = await Promise.all([
+    fetch('/api/devices').then((r) => r.json()),
+    fetch('/api/tickets').then((r) => r.json()),
+    fetch('/api/stats?days=7').then((r) => r.json()),
+    fetch('/api/parts').then((r) => r.json()),
+  ]);
+  DEVICES = d.devices || [];
+  TICKETS = t.tickets || [];
+  PARTS = p.parts || [];
+  $('kToday').textContent = s.today ?? 0;
+  $('kOpen').textContent = (s.byStatus && s.byStatus.open) || 0;
+  $('kRepairing').textContent = (s.byStatus && s.byStatus.repairing) || 0;
+  $('kDown').textContent = s.avgDowntime ?? 0;
+  renderTickets();
+  renderQR();
+  renderParts();
+}
+
+async function loadNet() {
+  try {
+    const n = await fetch('/api/net').then((r) => r.json());
+    $('addr').textContent = n.base + '  （手机连同一 WiFi 扫码）';
+    window.BASE = n.base;
+  } catch { window.BASE = location.origin; }
+}
+
+/* ---------- 工单列表 ---------- */
+function renderTickets() {
+  const list = TICKETS.filter((t) => !filter || t.status === filter);
+  if (!list.length) {
+    $('tbody').innerHTML = '<tr><td colspan="5" class="empty">这个状态下没有工单</td></tr>';
+    return;
+  }
+  $('tbody').innerHTML = list.map((t) => `
+    <tr class="row" data-id="${t.id}">
+      <td><div class="no">${esc(t.no)}</div><div class="muted">${esc(t.reporter || '未署名')}</div></td>
+      <td>
+        <div><b>${esc(t.device_code)}</b> ${esc(t.device_name)}</div>
+        <div class="muted">${esc((t.fault || '').slice(0, 60))}${t.fault && t.fault.length > 60 ? '…' : ''}</div>
+      </td>
+      <td><span class="lvl ${t.level}"></span>${LV[t.level] || t.level}</td>
+      <td><span class="tag ${t.status}">${ST[t.status] || t.status}</span></td>
+      <td class="muted">${when(t.created)}</td>
+    </tr>`).join('');
+  $('tbody').querySelectorAll('tr.row').forEach((tr) => {
+    tr.addEventListener('click', () => openDrawer(Number(tr.dataset.id)));
+  });
+}
+
+/* ---------- 抽屉 ---------- */
+function openDrawer(id) {
+  const t = TICKETS.find((x) => x.id === id);
+  if (!t) return;
+  current = t;
+  $('dTitle').textContent = t.no + ' · ' + ST[t.status];
+  $('dSub').textContent = `${t.device_code} ${t.device_name} · ${t.line || ''}`;
+  $('dBody').innerHTML = `
+    <div class="kv">
+      <b>设备</b><span>${esc(t.device_name)}（${esc(t.device_code)}）${esc(t.place || '')}</span>
+      <b>报修人</b><span>${esc(t.reporter || '—')} ${esc(t.phone || '')}</span>
+      <b>紧急</b><span><span class="lvl ${t.level}"></span>${LV[t.level] || ''}</span>
+      <b>时间</b><span>${when(t.created)}</span>
+    </div>
+    <div class="fault">${esc(t.fault)}</div>
+    ${t.photoUrl ? `<img class="photo" src="${t.photoUrl}" alt="现场照片">` : ''}
+    ${t.fixer ? `<div class="kv"><b>维修工</b><span>${esc(t.fixer)}</span><b>接单</b><span>${when(t.accepted_at)}</span></div>` : ''}
+    ${t.status === 'fixed' || t.status === 'closed' ? `
+      <div class="kv">
+        <b>处理方案</b><span>${esc(t.solution || '—')}</span>
+        <b>停机</b><span>${t.downtime_min} 分钟</span>
+        <b>修好</b><span>${when(t.fixed_at)}</span>
+      </div>` : ''}
+  `;
+
+  if (t.status === 'open') {
+    $('dFoot').innerHTML = `
+      <label class="f">谁去修</label>
+      <input id="fixer" placeholder="维修工姓名" value="${esc(t.fixer || '')}">
+      <div style="margin-top:10px"><button class="btn primary" id="btnAccept">接这张单</button></div>`;
+    $('btnAccept').onclick = async () => {
+      const fixer = $('fixer').value.trim();
+      if (!fixer) return toast('填一下维修工名字');
+      await post(`/api/tickets/${t.id}/accept`, { fixer });
+      toast('已接单'); await loadAll(); openDrawer(t.id);
+    };
+  } else if (t.status === 'repairing') {
+    $('dFoot').innerHTML = `
+      <label class="f">怎么修的（写清楚，以后同类故障能查）</label>
+      <textarea id="solution" placeholder="如：更换 6205 轴承，重新调整皮带张紧"></textarea>
+      <label class="f">停机多久（分钟）</label>
+      <input id="downtime" type="number" min="0" value="30">
+      <label class="f">换了什么件</label>
+      <div id="partLines"></div>
+      <button class="btn ghost" id="addPart" style="padding:8px;margin-bottom:10px">+ 加一个备件</button>
+      <button class="btn ok" id="btnFix">修好了</button>`;
+    const addLine = () => {
+      const box = document.createElement('div');
+      box.className = 'partLine';
+      box.innerHTML = `<select>${PARTS.map((p) => `<option value="${p.code}">${p.code} ${p.name}（库存 ${p.stock}）</option>`).join('')}</select>
+        <input type="number" min="1" value="1">
+        <button title="删掉">×</button>`;
+      box.querySelector('button').onclick = () => box.remove();
+      $('partLines').appendChild(box);
+    };
+    $('addPart').onclick = addLine;
+    $('btnFix').onclick = async () => {
+      const parts = [...$('partLines').querySelectorAll('.partLine')].map((l) => ({
+        code: l.querySelector('select').value,
+        qty: Number(l.querySelector('input').value || 0),
+      }));
+      try {
+        await post(`/api/tickets/${t.id}/fix`, {
+          solution: $('solution').value.trim(),
+          downtimeMin: Number($('downtime').value || 0),
+          parts,
+        });
+        toast('已完工，等班组长确认'); await loadAll(); openDrawer(t.id);
+      } catch (e) { toast(e.message); }
+    };
+  } else if (t.status === 'fixed') {
+    $('dFoot').innerHTML = '<button class="btn ghost" id="btnClose">确认闭环</button>';
+    $('btnClose').onclick = async () => {
+      await post(`/api/tickets/${t.id}/close`, {});
+      toast('已闭环'); await loadAll(); closeDrawer();
+    };
+  } else {
+    $('dFoot').innerHTML = '<div class="muted">这张单已经闭环了。</div>';
+  }
+  $('drawer').classList.add('on');
+}
+
+function closeDrawer() { $('drawer').classList.remove('on'); current = null; }
+$('dClose').onclick = closeDrawer;
+
+async function post(url, body) {
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || '操作失败');
+  return j;
+}
+
+/* ---------- 二维码 ---------- */
+function renderQR() {
+  const base = window.BASE || location.origin;
+  $('qrGrid').innerHTML = DEVICES.map((d) => `<div class="qrCard">
+      <div class="svgbox" data-code="${esc(d.code)}"></div>
+      <strong>${esc(d.name)}</strong>
+      <small>${esc(d.code)}</small>
+      <div class="hint">扫码报修 · ${esc(d.line || '')}</div>
+    </div>`).join('');
+  $('qrGrid').querySelectorAll('.svgbox').forEach((box) => {
+    const code = box.dataset.code;
+    try {
+      const qr = qrcode(0, 'M');
+      qr.addData(`${base}/r?d=${code}`);
+      qr.make();
+      box.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 1, scalable: true });
+    } catch (e) { box.textContent = '二维码生成失败'; }
+  });
+}
+
+/* ---------- 备件 ---------- */
+function renderParts() {
+  if (!PARTS.length) { $('partsBody').innerHTML = '<tr><td colspan="5" class="empty">还没有备件</td></tr>'; return; }
+  $('partsBody').innerHTML = PARTS.map((p) => {
+    const low = p.stock <= p.safety;
+    return `<tr>
+      <td class="no">${esc(p.code)}</td>
+      <td>${esc(p.name)}<div class="muted">${esc(p.spec)}</div></td>
+      <td style="color:${low ? 'var(--red)' : 'inherit'};font-weight:${low ? '700' : '400'}">${p.stock}${low ? ' ⚠' : ''}</td>
+      <td class="muted">${p.safety}</td>
+      <td class="muted">${(p.price / 100).toFixed(2)}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ---------- 事件 ---------- */
+$('filters').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  document.querySelectorAll('#filters button').forEach((x) => x.classList.remove('on'));
+  b.classList.add('on'); filter = b.dataset.f; renderTickets();
+});
+document.querySelectorAll('.tabs button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('.tabs button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    ['tickets', 'qr', 'parts'].forEach((k) => { $('panel-' + k).style.display = k === b.dataset.tab ? 'block' : 'none'; });
+  };
+});
+
+const wantTab = new URLSearchParams(location.search).get('tab');
+if (wantTab) {
+  const b = document.querySelector(`.tabs button[data-tab="${wantTab}"]`);
+  if (b) b.onclick();
+}
+
+const wantTicket = new URLSearchParams(location.search).get('ticket');
+loadNet().then(loadAll).then(() => { if (wantTicket) openDrawer(Number(wantTicket)); });
+setInterval(() => { fetch('/api/tickets').then((r) => r.json()).then((t) => { TICKETS = t.tickets || []; renderTickets(); }); }, 20000);
+</script>
+</body>
+</html>
