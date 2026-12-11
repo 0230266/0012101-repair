@@ -66,6 +66,20 @@
   .qrCard strong{display:block;font-size:14px}
   .qrCard small{color:var(--sub);font:12px ui-monospace,Consolas,monospace}
   .qrCard .hint{margin-top:6px;font-size:11px;color:#8a99ab}
+  .qrPair{display:flex;gap:10px;margin-bottom:8px}
+  .qrPair .qcol{flex:1;min-width:0}
+  .qrPair .qcol span{display:block;font-size:11px;color:var(--sub);margin-top:2px}
+  .chkGrid{width:100%;border-collapse:collapse}
+  .chkGrid th,.chkGrid td{border-bottom:1px solid var(--line);padding:9px 8px;font-size:13px;text-align:left}
+  .cell{display:inline-block;padding:3px 9px;border-radius:8px;font-size:12px;white-space:nowrap}
+  .cell.ok{background:#e7f6ec;color:#166534}
+  .cell.ng{background:#fff4e5;color:#9a3412;font-weight:600}
+  .cell.miss{background:#fdecea;color:#922b21;font-weight:700}
+  .cell.wait{background:#f1f5f9;color:#94a3b8}
+  .chkSum{display:flex;gap:18px;font-size:13px;color:var(--sub);flex-wrap:wrap}
+  .chkSum b{font:700 18px/1 ui-monospace,Consolas,monospace;margin-right:4px}
+  .chkSum .miss b{color:var(--red)} .chkSum .ng b{color:var(--orange)}
+  .ngBox{background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:11px 13px;margin-top:12px;font-size:13px}
   .empty{color:var(--sub);text-align:center;padding:38px 0}
   .toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);background:#12202e;color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.2s;font-size:13px;z-index:30}
   .toast.on{opacity:1;transform:translate(-50%,0)}
@@ -98,6 +112,7 @@
 <div class="tabs">
   <button data-tab="tickets" class="on">工单</button>
   <button data-tab="qr">设备二维码</button>
+  <button data-tab="check">点检</button>
   <button data-tab="parts">备件</button>
 </div>
 
@@ -122,6 +137,23 @@
       <button class="btn ghost noPrint" style="width:auto;padding:8px 16px" onclick="window.print()">打印这批码</button>
     </div>
     <div class="qrGrid" id="qrGrid"></div>
+  </section>
+
+  <section class="panel" id="panel-check" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:12px">
+      <div class="chkSum" id="chkSum"></div>
+      <div class="muted" id="chkShift"></div>
+    </div>
+    <table class="chkGrid">
+      <thead><tr><th style="width:170px">设备</th><th>夜班 00–08</th><th>早班 08–16</th><th>中班 16–24</th></tr></thead>
+      <tbody id="chkBody"><tr><td colspan="4" class="empty">加载中…</td></tr></tbody>
+    </table>
+    <div id="chkAbnormal"></div>
+    <div style="display:flex;gap:10px;align-items:center;margin-top:18px;flex-wrap:wrap">
+      <input id="newItem" placeholder="再加一个点检项，如：皮带张紧" style="max-width:240px;padding:9px 11px;border:1px solid var(--line);border-radius:8px;font:inherit">
+      <button class="btn ghost" style="width:auto;padding:9px 14px" onclick="addItem()">添加项</button>
+      <span class="muted" id="chkItems" style="font-size:13px"></span>
+    </div>
   </section>
 
   <section class="panel" id="panel-parts" style="display:none">
@@ -149,6 +181,7 @@ const $ = (id) => document.getElementById(id);
 let TICKETS = [];
 let DEVICES = [];
 let PARTS = [];
+let CHK = null;
 let filter = '';
 let current = null;
 
@@ -172,12 +205,14 @@ const ST = { open: '待接单', repairing: '维修中', fixed: '待确认', clos
 
 /* ---------- 数据 ---------- */
 async function loadAll() {
-  const [d, t, s, p] = await Promise.all([
+  const [d, t, s, p, c] = await Promise.all([
     fetch('/api/devices').then((r) => r.json()),
     fetch('/api/tickets').then((r) => r.json()),
     fetch('/api/stats?days=7').then((r) => r.json()),
     fetch('/api/parts').then((r) => r.json()),
+    fetch('/api/checkboard').then((r) => r.json()).catch(() => null),
   ]);
+  CHK = c;
   DEVICES = d.devices || [];
   TICKETS = t.tickets || [];
   PARTS = p.parts || [];
@@ -187,6 +222,7 @@ async function loadAll() {
   $('kDown').textContent = s.avgDowntime ?? 0;
   renderTickets();
   renderQR();
+  renderCheck();
   renderParts();
 }
 
@@ -317,20 +353,89 @@ async function post(url, body) {
 function renderQR() {
   const base = window.BASE || location.origin;
   $('qrGrid').innerHTML = DEVICES.map((d) => `<div class="qrCard">
-      <div class="svgbox" data-code="${esc(d.code)}"></div>
+      <div class="qrPair">
+        <div class="qcol"><div class="svgbox" data-code="${esc(d.code)}" data-kind="r"></div><span>扫码报修</span></div>
+        <div class="qcol"><div class="svgbox" data-code="${esc(d.code)}" data-kind="c"></div><span>扫码点检</span></div>
+      </div>
       <strong>${esc(d.name)}</strong>
       <small>${esc(d.code)}</small>
-      <div class="hint">扫码报修 · ${esc(d.line || '')}</div>
+      <div class="hint">${esc(d.line || '')}</div>
     </div>`).join('');
   $('qrGrid').querySelectorAll('.svgbox').forEach((box) => {
     const code = box.dataset.code;
+    const path = box.dataset.kind === 'c' ? 'c' : 'r';
     try {
       const qr = qrcode(0, 'M');
-      qr.addData(`${base}/r?d=${code}`);
+      qr.addData(`${base}/${path}?d=${code}`);
       qr.make();
       box.innerHTML = qr.createSvgTag({ cellSize: 3, margin: 1, scalable: true });
     } catch (e) { box.textContent = '二维码生成失败'; }
   });
+}
+
+/* ---------- 点检 ---------- */
+function hm(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+function renderCheck() {
+  if (!CHK) {
+    $('chkBody').innerHTML = '<tr><td colspan="4" class="empty">点检数据没取到</td></tr>';
+    return;
+  }
+  const k = CHK.kpi;
+
+  $('chkSum').innerHTML = `
+    <span>今日应检 <b>${k.should}</b></span>
+    <span>已检 <b style="color:var(--green)">${k.done}</b></span>
+    <span class="miss">漏检 <b>${k.miss}</b></span>
+    <span class="ng">异常 <b>${k.abnormal}</b></span>`;
+  $('chkShift').textContent = `日期 ${CHK.day} · 当前 ${CHK.shift}`;
+
+  $('chkBody').innerHTML = CHK.rows.map((r) => {
+    const cells = CHK.shifts.map((s) => {
+      const c = r.cells[s];
+      if (!c) return '<td><span class="cell wait">—</span></td>';
+      if (c.done) {
+        const lbl = c.ng > 0 ? `异常 ${c.ng}` : '已检';
+        const who = c.checker ? ' ' + esc(c.checker) : '';
+        return `<td><span class="cell ${c.ng > 0 ? 'ng' : 'ok'}">${lbl} · ${hm(c.at)}${who}</span></td>`;
+      }
+      return c.due
+        ? '<td><span class="cell miss">漏检</span></td>'
+        : '<td><span class="cell wait">未到</span></td>';
+    }).join('');
+    return `<tr>
+      <td><div class="no">${esc(r.code)}</div><div class="muted">${esc(r.name)}</div></td>
+      ${cells}
+    </tr>`;
+  }).join('') || '<tr><td colspan="4" class="empty">还没有设备，先去后台加设备</td></tr>';
+
+  if (CHK.abnormal && CHK.abnormal.length) {
+    $('chkAbnormal').innerHTML = CHK.abnormal.map((a) => `
+      <div class="ngBox">
+        <b>${esc(a.device)} ${esc(a.deviceName)}</b> · ${esc(a.shift)} · ${hm(a.at)} · ${esc(a.checker || '未署名')}
+        <div style="margin-top:4px">异常项：<b style="color:var(--red)">${a.items.map(esc).join('、')}</b></div>
+        ${a.note ? `<div class="muted" style="margin-top:4px">备注：${esc(a.note)}</div>` : ''}
+      </div>`).join('');
+  } else {
+    $('chkAbnormal').innerHTML = '<div class="muted" style="margin-top:10px">今天还没有异常项</div>';
+  }
+
+  $('chkItems').textContent = '现有：' + (CHK.items || []).map((i) => i.name).join(' / ');
+}
+
+async function addItem() {
+  const name = $('newItem').value.trim();
+  if (!name) return toast('先写个名字');
+  try {
+    await post('/api/checkitems', { name });
+    $('newItem').value = '';
+    toast('已加：' + name);
+    await loadAll();
+  } catch (e) { toast(e.message); }
 }
 
 /* ---------- 备件 ---------- */
@@ -358,7 +463,7 @@ document.querySelectorAll('.tabs button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('.tabs button').forEach((x) => x.classList.remove('on'));
     b.classList.add('on');
-    ['tickets', 'qr', 'parts'].forEach((k) => { $('panel-' + k).style.display = k === b.dataset.tab ? 'block' : 'none'; });
+    ['tickets', 'qr', 'check', 'parts'].forEach((k) => { $('panel-' + k).style.display = k === b.dataset.tab ? 'block' : 'none'; });
   };
 });
 
