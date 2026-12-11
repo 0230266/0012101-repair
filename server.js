@@ -18,7 +18,7 @@ const PHOTO_DIR = path.join(path.dirname(DB_FILE), 'photos');
 const PORT = Number(process.env.PORT || 8900);
 const HOST = process.env.HOST || '0.0.0.0';
 const MAX_BODY = 12 * 1024 * 1024;
-const VERSION = '0.1.0';
+const VERSION = '0.2.0';
 
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 fs.mkdirSync(PHOTO_DIR, { recursive: true });
@@ -75,6 +75,36 @@ CREATE TABLE IF NOT EXISTS part_uses (
   created   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_uses_ticket ON part_uses(ticket_id);
+
+CREATE TABLE IF NOT EXISTS check_items (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  name    TEXT NOT NULL UNIQUE,
+  sort    INTEGER NOT NULL DEFAULT 0,
+  active  INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS check_runs (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  device_id  INTEGER NOT NULL REFERENCES devices(id),
+  shift      TEXT NOT NULL,
+  checker    TEXT NOT NULL DEFAULT '',
+  at         TEXT NOT NULL,
+  day        TEXT NOT NULL,
+  ok_count   INTEGER NOT NULL DEFAULT 0,
+  ng_count   INTEGER NOT NULL DEFAULT 0,
+  note       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_runs_day ON check_runs(day, shift);
+CREATE INDEX IF NOT EXISTS idx_runs_dev ON check_runs(device_id, day);
+
+CREATE TABLE IF NOT EXISTS check_lines (
+  id        INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id    INTEGER NOT NULL,
+  item_id   INTEGER NOT NULL,
+  item_name TEXT NOT NULL,
+  ok        INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_lines_run ON check_lines(run_id);
 `);
 
 const nowISO = () => new Date().toISOString();
@@ -170,6 +200,12 @@ function seed() {
       ['P-BELT', '三角皮带', 'B-1250', 6, 2, 2600],
     ].forEach((r) => ins.run(r[0], r[1], r[2], r[3], r[4], r[5], nowISO()));
   }
+  const ci = db.prepare('SELECT COUNT(*) AS c FROM check_items').get().c;
+  if (!ci) {
+    const ins = db.prepare('INSERT INTO check_items (name, sort) VALUES (?, ?)');
+    ['油位 / 油压', '异响 / 振动', '温度', '气路 / 液压泄漏', '安全防护罩', '清洁与紧固']
+      .forEach((n, i) => ins.run(n, i));
+  }
 }
 seed();
 
@@ -226,6 +262,131 @@ function stats(days = 7) {
     avgDowntime: Math.round(avg.m || 0), fixedCount: avg.c || 0,
     top, partsTop, level,
   };
+}
+
+/* ---------------- 设备点检 ---------------- */
+
+const SHIFTS = ['夜班', '早班', '中班'];   // 00-08 / 08-16 / 16-24
+
+function localDay(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function shiftOf(d = new Date()) {
+  const h = d.getHours();
+  if (h >= 8 && h < 16) return '早班';
+  if (h >= 16) return '中班';
+  return '夜班';
+}
+
+function shiftIndex(s) {
+  return Math.max(0, SHIFTS.indexOf(s));
+}
+
+function listCheckItems() {
+  return db.prepare('SELECT * FROM check_items WHERE active = 1 ORDER BY sort, id').all();
+}
+
+function createCheck(body) {
+  const code = String(body.deviceCode || body.code || '').trim();
+  const dev = db.prepare('SELECT * FROM devices WHERE code = ?').get(code);
+  if (!dev) throw new Error('设备编号不存在：' + (code || '空'));
+
+  const items = listCheckItems();
+  if (!items.length) throw new Error('还没有点检项，先去后台加');
+
+  const ngSet = new Set((Array.isArray(body.ng) ? body.ng : []).map(String));
+  const at = nowISO();
+  const shift = SHIFTS.includes(body.shift) ? body.shift : shiftOf();
+
+  db.exec('BEGIN');
+  let runId = 0;
+  try {
+    const info = db.prepare(`INSERT INTO check_runs (device_id, shift, checker, at, day, ok_count, ng_count, note)
+                             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(dev.id, shift, String(body.checker || '').slice(0, 30), at, localDay(),
+        items.length - ngSet.size, ngSet.size, String(body.note || '').slice(0, 200));
+    runId = Number(info.lastInsertRowid);
+
+    const insLine = db.prepare('INSERT INTO check_lines (run_id, item_id, item_name, ok) VALUES (?, ?, ?, ?)');
+    for (const it of items) insLine.run(runId, it.id, it.name, ngSet.has(it.name) ? 0 : 1);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+
+  return {
+    id: runId, device: dev.code, deviceName: dev.name, shift,
+    okCount: items.length - ngSet.size, ngCount: ngSet.size,
+    ng: [...ngSet],
+  };
+}
+
+function checkBoard(day) {
+  const d = day || localDay();
+  const devs = db.prepare('SELECT id, code, name, line, place FROM devices ORDER BY code').all();
+  const runs = db.prepare('SELECT * FROM check_runs WHERE day = ? ORDER BY at').all(d);
+  const cur = shiftOf();
+  const passed = SHIFTS.filter((s) => shiftIndex(s) <= shiftIndex(cur));
+
+  const rows = devs.map((dv) => {
+    const cells = {};
+    for (const s of SHIFTS) {
+      const hit = runs.filter((r) => r.device_id === dv.id && r.shift === s).pop();
+      const due = passed.includes(s);
+      cells[s] = hit
+        ? { done: true, at: hit.at, checker: hit.checker, ok: hit.ok_count, ng: hit.ng_count, note: hit.note }
+        : { done: false, due };
+    }
+    return { ...dv, cells };
+  });
+
+  let should = 0, done = 0;
+  for (const r of rows) for (const s of passed) {
+    should += 1;
+    if (r.cells[s].done) done += 1;
+  }
+
+  const abnormal = runs.filter((r) => r.ng_count > 0)
+    .map((r) => {
+      const dv = devs.find((x) => x.id === r.device_id);
+      const lines = db.prepare('SELECT item_name FROM check_lines WHERE run_id = ? AND ok = 0').all(r.id);
+      return {
+        device: dv ? dv.code : '?', deviceName: dv ? dv.name : '', shift: r.shift,
+        at: r.at, checker: r.checker, note: r.note,
+        items: lines.map((l) => l.item_name),
+      };
+    });
+
+  return {
+    day: d, shift: cur, shifts: SHIFTS, passed,
+    items: listCheckItems(),
+    rows,
+    kpi: { should, done, miss: Math.max(0, should - done), abnormal: abnormal.length },
+    abnormal,
+  };
+}
+
+function addCheckItem(name) {
+  const n = String(name || '').trim();
+  if (!n) throw new Error('点检项名称不能为空');
+  if (n.length > 40) throw new Error('名称太长了，40 个字以内');
+  const dup = db.prepare('SELECT id FROM check_items WHERE name = ?').get(n);
+  if (dup) throw new Error('这一项已经有了');
+  db.prepare('INSERT INTO check_items (name, sort) VALUES (?, ?)')
+    .run(n, (db.prepare('SELECT MAX(sort) AS m FROM check_items').get().m || 0) + 1);
+  return { ok: true };
+}
+
+function deviceChecks(code, limit = 20) {
+  const dev = db.prepare('SELECT * FROM devices WHERE code = ?').get(String(code || ''));
+  if (!dev) throw new Error('设备编号不存在');
+  const runs = db.prepare('SELECT * FROM check_runs WHERE device_id = ? ORDER BY at DESC LIMIT ?').all(dev.id, Number(limit));
+  return runs.map((r) => {
+    const lines = db.prepare('SELECT item_name, ok FROM check_lines WHERE run_id = ?').all(r.id);
+    return { ...r, ng: lines.filter((l) => !l.ok).map((l) => l.item_name) };
+  });
 }
 
 function acceptTicket(id, fixer) {
@@ -332,8 +493,25 @@ async function handleApi(req, res, url) {
   }
   const mClose = p.match(/^\/api\/tickets\/(\d+)\/close$/);
   if (mClose && m === 'POST') {
-    const b = await readBody(req);
     return sendJSON(res, 200, { ok: true, ticket: closeTicket(mClose[1]) });
+  }
+  if (p === '/api/checkboard' && m === 'GET') {
+    return sendJSON(res, 200, checkBoard(q('day')));
+  }
+  if (p === '/api/checkitems' && m === 'GET') {
+    return sendJSON(res, 200, { items: listCheckItems() });
+  }
+  if (p === '/api/checkitems' && m === 'POST') {
+    const b = await readBody(req);
+    return sendJSON(res, 200, addCheckItem(b.name));
+  }
+  if (p === '/api/checks' && m === 'GET') {
+    return sendJSON(res, 200, { checks: deviceChecks(q('device'), q('limit', 20)) });
+  }
+  if (p === '/api/checks' && m === 'POST') {
+    const b = await readBody(req);
+    const r = createCheck(b);
+    return sendJSON(res, 200, { ok: true, run: r, title: '点检已记录' });
   }
   if (p === '/api/stats' && m === 'GET') {
     return sendJSON(res, 200, stats(Number(q('days', 7))));
@@ -368,7 +546,10 @@ const server = http.createServer(async (req, res) => {
       return res.end(fs.readFileSync(full));
     }
 
-    let rel = url.pathname === '/' ? 'board.html' : url.pathname === '/r' ? 'report.html' : url.pathname.replace(/^\/+/, '');
+    let rel = url.pathname === '/' ? 'board.html'
+      : url.pathname === '/r' ? 'report.html'
+      : url.pathname === '/c' ? 'check.html'
+      : url.pathname.replace(/^\/+/, '');
     const full = path.join(PUBLIC, rel);
     if (!full.startsWith(PUBLIC)) return notFound(res);
     if (!fs.existsSync(full) || fs.statSync(full).isDirectory()) return notFound(res);
@@ -388,5 +569,6 @@ server.listen(PORT, HOST, () => {
   console.log(`车间扫码报修 v${VERSION}`);
   console.log(`看板  http://${lanIP()}:${PORT}/`);
   console.log(`报修  http://${lanIP()}:${PORT}/r?d=CNC-001`);
+  console.log(`点检  http://${lanIP()}:${PORT}/c?d=CNC-001`);
   console.log(`库    ${DB_FILE}`);
 });
