@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>设备点检</title>
+<style>
+  :root{--ink:#12202e;--sub:#64748b;--line:#e2e8f0;--bg:#f4f6f9;--blue:#1d5fa8;--orange:#d97706;--red:#c0392b;--green:#15803d}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{max-width:100%;overflow-x:hidden}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;padding-bottom:96px}
+  header{background:var(--ink);color:#fff;padding:14px 16px 12px}
+  header h1{margin:0;font-size:18px;letter-spacing:.5px}
+  header p{margin:4px 0 0;font-size:12px;color:#9fb3c8}
+  .wrap{padding:12px;max-width:520px;margin:0 auto}
+  .card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(16,30,48,.06)}
+  .label{font-size:13px;color:var(--sub);margin-bottom:8px;font-weight:600}
+  .dev{display:flex;align-items:center;gap:10px}
+  .dev .dot{width:8px;height:8px;border-radius:50%;background:var(--green);flex:0 0 auto}
+  .dev strong{font-size:17px}
+  .dev small{display:block;color:var(--sub);font-size:12px;margin-top:2px}
+  .seg{display:flex;gap:8px}
+  .seg button{flex:1;padding:11px 0;border-radius:10px;border:1px solid var(--line);background:#fff;font:inherit;color:#475569}
+  .seg button.on{background:#eaf2fb;border-color:var(--blue);color:var(--blue);font-weight:600}
+  .item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 2px;border-bottom:1px solid var(--line)}
+  .item:last-child{border-bottom:none}
+  .item .nm{font-size:15px}
+  .item .st{border:1px solid var(--line);background:#fff;color:#475569;padding:7px 14px;border-radius:999px;font-size:14px;min-width:76px}
+  .item .st.ok{background:#e7f6ec;border-color:#16a34a;color:#166534;font-weight:600}
+  .item .st.ng{background:#fdecea;border-color:var(--red);color:#922b21;font-weight:600}
+  .cnt{display:flex;gap:10px;margin-top:4px;font-size:13px;color:var(--sub)}
+  .cnt b{color:var(--ink)}
+  input,textarea,select{width:100%;border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit;background:#fcfdff}
+  input:focus,textarea:focus{outline:none;border-color:var(--blue)}
+  textarea{min-height:64px;resize:vertical}
+  .bar{position:fixed;left:0;right:0;bottom:0;background:rgba(255,255,255,.94);backdrop-filter:blur(6px);border-top:1px solid var(--line);padding:10px 12px 14px}
+  .bar button{width:100%;padding:15px;border:none;border-radius:12px;background:var(--blue);color:#fff;font-size:17px;font-weight:700;letter-spacing:1px}
+  .bar button:disabled{background:#94a3b8}
+  .hint{color:var(--sub);font-size:12px;margin-top:6px;text-align:center}
+  .done{text-align:center;padding:28px 16px;max-width:520px;margin:0 auto}
+  .done .ok{width:64px;height:64px;border-radius:50%;background:#e7f6ec;color:var(--green);font-size:34px;line-height:64px;margin:0 auto 16px}
+  .done .warn{width:64px;height:64px;border-radius:50%;background:#fff7ed;color:var(--orange);font-size:32px;line-height:64px;margin:0 auto 16px}
+  .done h2{margin:0 0 8px;font-size:20px}
+  .done p{color:var(--sub);font-size:14px;margin:6px 0}
+  .done .ngs{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px;margin:14px 0;text-align:left;font-size:14px}
+  .done .ngs b{color:var(--red)}
+  .done .acts{display:flex;gap:10px;justify-content:center;margin-top:18px;flex-wrap:wrap}
+  .done a,.done button{padding:12px 20px;border:1px solid var(--line);background:#fff;border-radius:10px;font:inherit;color:#334155;text-decoration:none}
+  .done a.primary{background:var(--red);border-color:var(--red);color:#fff;font-weight:600}
+  .err{color:var(--red);font-size:14px;margin-top:10px;display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>设备点检</h1>
+  <p>班前扫一下，正常就一路绿，有问题点黄变红，漏检后台会标红</p>
+</header>
+
+<main id="form" class="wrap">
+  <section class="card">
+    <div class="label">哪台设备</div>
+    <div class="dev" id="devBox">
+      <span class="dot"></span>
+      <div><strong id="devName">正在识别…</strong><small id="devLine"></small></div>
+    </div>
+    <div id="devPick" style="display:none;margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">哪个班</div>
+    <div class="seg" id="shiftSeg">
+      <button data-v="夜班">夜班</button>
+      <button data-v="早班">早班</button>
+      <button data-v="中班">中班</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="label">点检项（默认正常，点一下变异常）</div>
+    <div id="items"></div>
+    <div class="cnt" id="cnt"></div>
+  </section>
+
+  <section class="card">
+    <div class="label">点检人 / 备注</div>
+    <input id="checker" placeholder="姓名 / 工号" style="margin-bottom:10px">
+    <textarea id="note" placeholder="有异常就写清楚：异响从哪来、油压掉到多少（选填）"></textarea>
+    <div class="err" id="err"></div>
+  </section>
+</main>
+
+<main id="done" class="done" style="display:none">
+  <div id="doneIcon" class="ok">✓</div>
+  <h2 id="doneTitle">点检已记录</h2>
+  <p id="doneBody"></p>
+  <div class="ngs" id="doneNg" style="display:none"></div>
+  <div class="acts">
+    <a id="goRepair" href="#" style="display:none" class="primary">顺手报修</a>
+    <button onclick="location.reload()">再检一台</button>
+  </div>
+</main>
+
+<div class="bar" id="bar">
+  <button id="submit">提交点检</button>
+  <div class="hint">全部正常也能提交，班组长在后台一眼看到谁检了</div>
+</div>
+
+<script>
+const Q = new URLSearchParams(location.search);
+const DEV = Q.get('d') || '';
+const $ = (id) => document.getElementById(id);
+
+let items = [];          // [{id,name}]
+let ng = new Set();      // 异常项名称
+let shift = '';
+
+const SH = ['夜班', '早班', '中班'];
+function guessShift() {
+  const h = new Date().getHours();
+  if (h >= 8 && h < 16) return '早班';
+  if (h >= 16) return '中班';
+  return '夜班';
+}
+shift = guessShift();
+
+/* ---------- 班次 ---------- */
+$('shiftSeg').querySelectorAll('button').forEach((b) => {
+  b.classList.toggle('on', b.dataset.v === shift);
+  b.onclick = () => {
+    shift = b.dataset.v;
+    $('shiftSeg').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+  };
+});
+
+/* ---------- 点检项 ---------- */
+function renderItems() {
+  if (!items.length) {
+    $('items').innerHTML = '<div style="color:var(--sub);padding:16px 0">还没有点检项，让管理员在后台加</div>';
+    return;
+  }
+  $('items').innerHTML = items.map((it) => `
+    <div class="item" data-name="${esc(it.name)}">
+      <div class="nm">${esc(it.name)}</div>
+      <button class="st ${ng.has(it.name) ? 'ng' : 'ok'}">${ng.has(it.name) ? '异常' : '正常'}</button>
+    </div>`).join('');
+  $('items').querySelectorAll('.item').forEach((row) => {
+    row.querySelector('.st').onclick = () => {
+      const n = row.dataset.name;
+      if (ng.has(n)) ng.delete(n); else ng.add(n);
+      renderItems();
+    };
+  });
+  const bad = ng.size;
+  $('cnt').innerHTML = `共 <b>${items.length}</b> 项 · 正常 <b>${items.length - bad}</b> · 异常 <b style="color:${bad ? 'var(--red)' : 'inherit'}">${bad}</b>`;
+}
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ---------- 设备 ---------- */
+async function loadDevices() {
+  const [r, ci] = await Promise.all([
+    fetch('/api/devices').then((x) => x.json()),
+    fetch('/api/checkitems').then((x) => x.json()).catch(() => ({ items: [] })),
+  ]);
+  items = ci.items || [];
+  renderItems();
+
+  const list = r.devices || [];
+  const hit = list.find((d) => d.code === DEV);
+  if (hit) {
+    $('devName').textContent = hit.name;
+    $('devLine').textContent = `${hit.code} · ${hit.line} · ${hit.place}`;
+    return;
+  }
+  $('devName').textContent = DEV ? '没认出来：' + DEV : '请选择设备';
+  $('devLine').textContent = DEV ? '可以手动选一台' : '';
+  $('devPick').style.display = 'block';
+  $('devPick').innerHTML = '<select id="devSel" style="width:100%;padding:11px;border:1px solid #e2e8f0;border-radius:10px;font:inherit">'
+    + '<option value="">— 选设备 —</option>'
+    + list.map((d) => `<option value="${d.code}">${d.code} ${d.name}</option>`).join('') + '</select>';
+  $('devSel').addEventListener('change', (e) => {
+    const d = list.find((x) => x.code === e.target.value);
+    if (d) { $('devName').textContent = d.name; $('devLine').textContent = `${d.code} · ${d.line} · ${d.place}`; }
+  });
+}
+loadDevices();
+
+/* 记住上次的点检人 */
+try { $('checker').value = localStorage.getItem('rp.checker') || ''; } catch {}
+
+/* ---------- 提交 ---------- */
+$('submit').onclick = async () => {
+  const code = DEV || ($('devSel') && $('devSel').value) || '';
+  $('err').style.display = 'none';
+  if (!code) return showErr('先选一台设备');
+  if (!items.length) return showErr('还没有点检项');
+
+  const checker = $('checker').value.trim();
+  if (!checker) return showErr('填一下点检人');
+
+  const btn = $('submit');
+  btn.disabled = true; btn.textContent = '正在提交…';
+  try {
+    const r = await fetch('/api/checks', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        deviceCode: code, shift, checker,
+        note: $('note').value.trim(),
+        ng: [...ng],
+      }),
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || '提交失败');
+    try { localStorage.setItem('rp.checker', checker); } catch {}
+
+    const run = j.run;
+    $('form').style.display = 'none';
+    $('bar').style.display = 'none';
+    $('done').style.display = 'block';
+
+    if (run.ngCount > 0) {
+      $('doneIcon').className = 'warn';
+      $('doneIcon').textContent = '!';
+      $('doneTitle').textContent = '已记录，有 ' + run.ngCount + ' 项异常';
+      $('doneBody').textContent = `${run.deviceName} · ${run.shift} · ${new Date().toLocaleString('zh-CN', { hour12: false })}`;
+      $('doneNg').style.display = 'block';
+      $('doneNg').innerHTML = '<b>异常项：</b>' + run.ng.map(esc).join('、') +
+        '<div style="color:var(--sub);margin-top:8px;font-size:13px">建议同时开一张报修单，维修工能直接接。</div>';
+      $('goRepair').style.display = 'inline-block';
+      $('goRepair').href = '/r?d=' + encodeURIComponent(code);
+      $('goRepair').textContent = '去报修 ' + (run.deviceName || code);
+    } else {
+      $('doneTitle').textContent = '点检全部正常';
+      $('doneBody').textContent = `${run.deviceName} · ${run.shift} · 共 ${run.okCount} 项 · ${new Date().toLocaleString('zh-CN', { hour12: false })}`;
+    }
+  } catch (e) {
+    showErr(e.message);
+    btn.disabled = false; btn.textContent = '提交点检';
+  }
+};
+
+function showErr(t) { $('err').textContent = t; $('err').style.display = 'block'; }
+</script>
+</body>
+</html>
